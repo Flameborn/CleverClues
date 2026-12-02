@@ -1,0 +1,58 @@
+# Push a tag such as v1.3.6+u2 to build both packages and publish a release.
+# The game checks the latest release to offer updates, so the tag must match
+# __version__ in src/cleverclues/__init__.py.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: macos-14
+            suffix: macOS-arm64
+          - os: windows-latest
+            suffix: Windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Check the tag matches the version
+        shell: bash
+        run: |
+          version=$(uv run python -c "import cleverclues; print(cleverclues.__version__)")
+          [ "v$version" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} != v$version"; exit 1; }
+          echo "FILE_VERSION=${version/+/-}" >> "$GITHUB_ENV"
+      - run: uv run pytest -q
+      - run: uv run pyinstaller --noconfirm packaging/cleverclues.spec
+      - name: Zip (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -c -k --keepParent "dist/Clever Clues.app" "CleverClues-$FILE_VERSION-${{ matrix.suffix }}.zip"
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/Clever Clues" -DestinationPath "CleverClues-$env:FILE_VERSION-${{ matrix.suffix }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.suffix }}
+          path: CleverClues-*.zip
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: CleverClues-*.zip
+          generate_release_notes: true
