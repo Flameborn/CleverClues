@@ -36,7 +36,7 @@ PACKS_DIR = "packs"
 # The client id of the GitHub OAuth app used for signing in to share packs
 # (Settings > Developer settings > OAuth Apps, with "Enable Device Flow" on).
 # Empty: sharing opens the GitHub web editor instead.
-CLIENT_ID = ""
+CLIENT_ID = "Ov23liJlU0HSnKkpIjkH"
 SCOPE = "public_repo"
 
 API = "https://api.github.com"
