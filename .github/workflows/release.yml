@@ -23,7 +23,10 @@ permissions:
 
 jobs:
   build:
+    # One platform failing (say no macOS runner is free) must not stop the other.
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: macos-latest
@@ -59,7 +62,10 @@ jobs:
           path: CleverClues-*.zip
 
   release:
+    # Publish whatever built; a missing platform can be added later by running
+    # this workflow by hand for the same tag.
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -69,4 +75,6 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           files: CleverClues-*.zip
+          fail_on_unmatched_files: true
+          overwrite_files: true
           generate_release_notes: true
