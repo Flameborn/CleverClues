@@ -54,6 +54,8 @@ class App:
         self.clock = pygame.time.Clock()
         self.custom = custom or CustomClues()
         self.bank = ClueBank(custom=self.custom)
+        from .sharing import Shares
+        self.shares = Shares()  # packs you shared on GitHub
         self._done: queue.Queue = queue.Queue()  # finished background tasks
         self.updates = None  # set by the startup update check
         self.sounds = {}

@@ -57,3 +57,43 @@ def test_web_share_url_is_prefilled():
     url = online.web_share_url("Birds.json", '{"name": "Birds"}')
     assert url.startswith(f"https://github.com/{online.REPO}/new/{online.BRANCH}/packs?")
     assert "filename=Birds.json" in url
+
+
+def test_share_status_follows_changes_and_pull_requests(tmp_path, monkeypatch):
+    from cleverclues.sharing import Shares
+    shares = Shares(tmp_path / "shares.json")
+    doc = {"kind": "cleverclues.pack", "name": "Birds", "clues": []}
+    assert shares.status("pack:k", doc) == ""
+    shares.record("pack:k", {"number": 7, "url": "u", "target": "me/CleverClues",
+                             "branch": "b", "path": "packs/Birds.json"}, doc, "Birds")
+    assert shares.status("pack:k", doc) == "shared, waiting for review"
+    assert shares.status("pack:k", {**doc, "name": "Birds!"}) == "changed since you shared it"
+    monkeypatch.setattr(online, "pull_state", lambda n: "merged")
+    news = Shares(tmp_path / "shares.json").refresh()
+    assert news and "accepted" in news[0]
+    assert Shares(tmp_path / "shares.json").status("pack:k", doc) == "shared"
+
+
+def test_description_and_author_are_kept_and_spoken(tmp_path):
+    from cleverclues.custom import CustomClues, describe_document, document_category
+    from cleverclues.data import Clue
+    store = CustomClues(tmp_path / "packs")
+    cat = store.add_category("Animals")
+    pack = store.add_pack(cat["id"], "Birds", 3)
+    store.save_pack(pack.key, cat["id"], "Birds", 3,
+                    [Clue("b1", {"en_GB": "night bird", "en_US": "night bird"},
+                          {"en_GB": "OWL", "en_US": "OWL"})])
+    store.set_about(key=pack.key, description="Feathered friends", author="someone")
+    store.set_about(section_id=cat["id"], description="All sorts")
+    again = CustomClues(tmp_path / "packs")
+    assert again.get(pack.key).description == "Feathered friends"
+    assert again.description_of(section_id=cat["id"]) == "All sorts"
+    # Editing a clue keeps them.
+    again.save_pack(pack.key, cat["id"], "Birds", 3, again.get(pack.key).clues)
+    _, doc = CustomClues(tmp_path / "packs").share_document(key=pack.key)
+    assert doc["author"] == "someone"
+    text = describe_document(doc)
+    assert "by someone" in text and "Feathered friends" in text
+    assert document_category(doc) == "Animals"
+    assert document_category({"kind": "cleverclues.pack", "key": "3letterlist",
+                              "clues": []}) == "Edited Built-in Packs"

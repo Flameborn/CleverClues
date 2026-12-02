@@ -142,6 +142,8 @@ class Pack:
     clues: list = field(default_factory=list)  # of Clue
     category: str | None = None  # section id; None = an edit of a built-in pack
     source: Path | None = None  # the file it was read from / is written to
+    description: str = ""  # shown in Community Clue Packs
+    author: str = ""  # GitHub name of whoever shared it
 
     def names(self) -> dict:
         return {loc: self.name for loc in LOCALES}
@@ -189,11 +191,21 @@ def pack_from_raw(key: str, raw: dict) -> Pack | None:
     items = raw.get("clues") if isinstance(raw.get("clues"), list) else []
     clues = [c for c in (clue_from_raw(x, f"{key}#{i}") for i, x in enumerate(items)) if c]
     name = str(raw.get("name") or "").strip()
-    return Pack(key, name, length, clues)
+    return Pack(key, name, length, clues, description=_text(raw.get("description")),
+                author=_text(raw.get("author")))
+
+
+def _text(value) -> str:
+    return " ".join(value.split())[:300] if isinstance(value, str) else ""
+
+
+def _about(obj) -> dict:
+    """The optional description and author fields of a pack or category."""
+    return {k: v for k, v in (("description", obj.description), ("author", obj.author)) if v}
 
 
 def pack_to_raw(pack: Pack) -> dict:
-    return {"key": pack.key, "name": pack.name, "length": pack.length,
+    return {"key": pack.key, "name": pack.name, "length": pack.length, **_about(pack),
             "clues": [clue_to_raw(c) for c in pack.clues]}
 
 
@@ -232,22 +244,44 @@ def kind_of(raw) -> str | None:
     return None
 
 
+EDITED_TITLE = "Edited Built-in Packs"
+
+
 def describe_document(raw) -> str:
     """A short spoken description of a clue pack file's contents."""
     kind = kind_of(raw)
     if kind == CATEGORY_KIND:
         packs = raw.get("packs")
         n = len(packs) if isinstance(packs, list) else 0
-        return f"Category, {raw.get('title') or 'untitled'}, {n} clue pack{'s' if n != 1 else ''}"
-    if kind == PACK_KIND:
+        text = (f"Category, {raw.get('title') or 'untitled'}, "
+                f"{n} clue pack{'s' if n != 1 else ''}")
+    elif kind == PACK_KIND:
         clues = raw.get("clues")
         n = len(clues) if isinstance(clues, list) else 0
         where = raw.get("category")
         if raw.get("key") in builtin_pack_keys():
             where = "edited built-in pack"
         text = f"Clue pack, {raw.get('name') or 'untitled'}, {n} clue{'s' if n != 1 else ''}"
-        return f"{text}, {where}" if where else text
-    return "Not a Clever Clues file"
+        if where:
+            text = f"{text}, {where}"
+    else:
+        return "Not a Clever Clues file"
+    if _text(raw.get("author")):
+        text += f", by {_text(raw.get('author'))}"
+    if _text(raw.get("description")):
+        text += f". {_text(raw.get('description'))}"
+    return text
+
+
+def document_category(raw) -> str:
+    """The category a shared file belongs under in Community Clue Packs."""
+    kind = kind_of(raw)
+    if kind == CATEGORY_KIND:
+        return _text(raw.get("title")) or OTHER_TITLE
+    if kind == PACK_KIND and raw.get("key") in builtin_pack_keys():
+        return EDITED_TITLE
+    return _text(raw.get("category")) if kind == PACK_KIND and _text(
+        raw.get("category")) else OTHER_TITLE
 
 
 def section_id_for(title: str) -> str:
@@ -273,6 +307,8 @@ class _CategoryFile:
     title: str
     path: Path
     keys: list  # pack keys, in file order
+    description: str = ""
+    author: str = ""
 
 
 class CustomClues:
@@ -325,7 +361,8 @@ class CustomClues:
                     other = self._category_files[section].path.name
                     self.problems.append(f"{path.name} repeats the category in {other}")
                     continue
-                cat = _CategoryFile(title, path, [])
+                cat = _CategoryFile(title, path, [], _text(raw.get("description")),
+                                    _text(raw.get("author")))
                 self._category_files[section] = cat
                 if not section.startswith("builtin:"):
                     titles.setdefault(section, title)
@@ -442,6 +479,7 @@ class CustomClues:
         if title is None:
             return None
         return {"kind": CATEGORY_KIND, "version": VERSION, "title": title,
+                **(_about(cat) if cat else {}),
                 "packs": [pack_to_raw(p) for p in self.packs_in(section_id)]}
 
     def _store(self, pack: Pack) -> None:
@@ -459,7 +497,7 @@ class CustomClues:
     def _write_category(self, cat: _CategoryFile) -> None:
         packs = [self.packs[k] for k in cat.keys if k in self.packs]
         self._write(cat.path, {"kind": CATEGORY_KIND, "version": VERSION,
-                               "title": cat.title,
+                               "title": cat.title, **_about(cat),
                                "packs": [pack_to_raw(p) for p in packs]})
 
     def _discard(self, pack: Pack) -> None:
@@ -479,14 +517,16 @@ class CustomClues:
 
     def save_override(self, key: str, name: str, length: int, clues) -> None:
         old = self.override(key)
-        pack = Pack(key, name, length, list(clues), None, old.source if old else None)
+        pack = Pack(key, name, length, list(clues), None, old.source if old else None,
+                    old.description if old else "", old.author if old else "")
         self.packs[key] = pack
         self._store(pack)
 
     def save_pack(self, key: str, section_id: str, name: str, length: int, clues) -> None:
         old = self.packs.get(key)
         pack = Pack(key, name, length, list(clues), section_id,
-                    old.source if old else None)
+                    old.source if old else None,
+                    old.description if old else "", old.author if old else "")
         self.packs[key] = pack
         self._store(pack)
 
@@ -580,6 +620,35 @@ class CustomClues:
         self._signature = self.signature()
 
     # -- sharing ------------------------------------------------------------
+
+    @staticmethod
+    def share_id(key: str | None = None, section_id: str | None = None) -> str:
+        """What identifies a shared pack or category across shares."""
+        return f"category:{section_id}" if section_id is not None else f"pack:{key}"
+
+    def description_of(self, key: str | None = None, section_id: str | None = None) -> str:
+        if section_id is not None:
+            cat = self._category_files.get(section_id)
+            return cat.description if cat else ""
+        pack = self.packs.get(key)
+        return pack.description if pack else ""
+
+    def set_about(self, key: str | None = None, section_id: str | None = None,
+                  description: str | None = None, author: str | None = None) -> None:
+        """Store a pack's or category's description and author in its file."""
+        target = (self._category_files.get(section_id) if section_id is not None
+                  else self.packs.get(key))
+        if target is None:
+            return
+        if description is not None:
+            target.description = _text(description)
+        if author is not None:
+            target.author = _text(author)
+        if section_id is not None:
+            self._write_category(target)
+            self._signature = self.signature()
+        else:
+            self._store(target)
 
     def share_document(self, key: str | None = None,
                        section_id: str | None = None) -> tuple[str, dict] | None:

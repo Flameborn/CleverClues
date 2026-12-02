@@ -29,7 +29,7 @@ category after each round.
 | | Escape | Back |
 | | F1 | How to Play |
 | | Menu key / Shift+F10 / right-click / long press | Share (copies text to the clipboard) |
-| Choose a Game | Page Up / Page Down | Previous / next section |
+| Choose a Game, Community Clue Packs | Page Up / Page Down | Previous / next category |
 | | E / Shift+E | Edit the selected clue pack / rename its custom category |
 | | R | Restore a built-in pack to its original clues, after confirmation |
 | | N / Shift+N | New clue pack in that category / new category |
@@ -80,13 +80,21 @@ otherwise the same wording is saved for both.
 The game uses its GitHub repository (`REPO` in `src/cleverclues/online.py`):
 
 * **Community Clue Packs** (G) lists the `.json` files in the repository's
-  `packs/` folder. Git's file hashes show which installed packs have updates,
+  `packs/` folder, grouped by category (Page Up / Page Down move between
+  categories), with each pack's author and description. At start the game says
+  how many packs are new since you last looked and how many of yours have
+  updates. Git's file hashes show which installed packs have updates,
   and whether you edited one since installing it, so there is no index to keep
   up to date.
 * **Sharing** (U, or Share on GitHub in the editor) opens a pull request adding
   the pack to `packs/`. The first time, the game shows a code, copies it to the
   clipboard and opens github.com/login/device; after you authorize, the fork,
-  branch, commit and pull request are made for you. Pull requests touching
+  branch, commit and pull request are made for you. You can add a description,
+  and your GitHub name is saved as the author. Sharing the same pack again while
+  its pull request is open adds the new version to that pull request instead of
+  opening another; after it is merged, a new pull request updates the same file.
+  Your packs say whether they are waiting for review, shared, or changed since
+  you shared them, and the game tells you when a pull request is accepted. Pull requests touching
   `packs/` are checked by `.github/workflows/packs.yml` with
   `tools/validate_packs.py`. Signing in needs a GitHub OAuth app with *Device
   Flow* enabled: put its client id in `CLIENT_ID`. Until then, sharing opens

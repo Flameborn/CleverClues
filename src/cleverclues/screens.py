@@ -109,6 +109,11 @@ class GameRow(Widget):
             text += ", edited"
         if not self.wl.builtin:
             text += ", custom"
+        if self.wl.edited or not self.wl.builtin:
+            from .sharing import share_status
+            shared = share_status(self.screen.app, key=self.wl.key)
+            if shared:
+                text += f", {shared}"
         return text
 
     def activate(self):
@@ -357,7 +362,13 @@ class GamesListScreen(Screen):
         text = w.describe() if w else ""
         if isinstance(w, (GameRow, EmptyCategoryRow)):
             if w.section_title != self._last_section:
-                text = f"{w.section_title}. {text}"
+                heading = w.section_title
+                if not w.section.builtin:
+                    from .sharing import share_status
+                    shared = share_status(self.app, section_id=w.section.id)
+                    if shared:
+                        heading += f", category {shared}"
+                text = f"{heading}. {text}"
             self._last_section = w.section_title
         else:
             self._last_section = None
@@ -556,7 +567,9 @@ HELP = [
     (None, ("hint.png", "Image of hint being revealed")),
     ("Right-click a clue, or press the context menu key or Shift+F10 on it, to copy a "
      "message asking your friends for help.", None),
-    ("On the Choose a Game screen you can click on your score to toggle the display.", None),
+    ("On the Choose a Game screen you can click on your score to toggle the display. "
+     "Page Up and Page Down jump to the previous or next category; this works in "
+     "Community Clue Packs too.", None),
     ("You can also make your own clues. On Choose a Game, press E on a game to open the "
      "clue editor. Every change is saved straight away, and a built-in game keeps its "
      "place in the list; press R to restore its original clues. Press N to add a new "
@@ -576,9 +589,15 @@ HELP = [
      "category from one of its packs, press Shift+E to rename it or Shift+Delete to "
      "remove it.", None),
     ("Press G on Choose a Game for Community Clue Packs: packs shared by other "
-     "players, which you can install and update with Enter. Press U on one of your "
-     "packs, or Shift+U for its whole category, to share it with everyone on GitHub. "
-     "The first time, the game shows a code to enter in your browser to sign in.",
+     "players, grouped by category, which you can install and update with Enter, or "
+     "remove with Delete. When the game starts it tells you about new community "
+     "packs and updates to the ones you have.", None),
+    ("Press U on one of your packs, or Shift+U for its whole category, to share it "
+     "with everyone on GitHub. You can add a short description for other players. "
+     "The first time, the game shows a code to enter in your browser to sign in. "
+     "Sharing the same pack again updates your pull request while it is waiting for "
+     "review. Your packs then say whether they are waiting for review, shared, or "
+     "changed since you shared them, and the game tells you when one is accepted.",
      None),
     (None, ("score1.png", "Image of clues remaining counter")),
     (None, ("score2.png", "Image of solved clues score")),

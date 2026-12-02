@@ -282,12 +282,52 @@ def web_share_url(filename: str, content: str) -> str:
     return f"https://github.com/{REPO}/new/{BRANCH}/{PACKS_DIR}?{query}"
 
 
+def current_user(token: str) -> str:
+    return request(f"{API}/user", token=token)["login"]
+
+
+def pull_state(number: int) -> str:
+    """"open", "merged" or "closed" for a pull request on the game's repository."""
+    pr = request(f"{API}/repos/{REPO}/pulls/{number}")
+    if pr.get("merged") or pr.get("merged_at"):
+        return "merged"
+    return pr.get("state", "closed")
+
+
+def _put_file(token: str, target: str, branch: str, path: str, content: str,
+              message: str) -> None:
+    quoted = urllib.parse.quote(path)
+    body = {"message": message, "branch": branch,
+            "content": base64.b64encode(content.encode("utf-8")).decode()}
+    try:
+        existing = request(f"{API}/repos/{target}/contents/{quoted}"
+                           f"?ref={urllib.parse.quote(branch)}", token=token)
+        body["sha"] = existing["sha"]
+    except OnlineError:
+        pass
+    request(f"{API}/repos/{target}/contents/{quoted}", body, token=token, method="PUT")
+
+
 def share_pack(token: str, filename: str, content: str, title: str,
-               description: str) -> str:
-    """Open a pull request adding ``packs/<filename>``; returns its URL."""
+               description: str, previous: dict | None = None) -> dict:
+    """Open a pull request adding ``packs/<filename>``, or update one still open.
+
+    ``previous`` is the record returned by an earlier share of the same pack. If
+    its pull request is still open, the new version is committed to it rather
+    than opening another. If it was merged, the new pull request changes the
+    same file. Returns the record: number, url, target, branch, path, updated.
+    """
+    if previous and previous.get("number") and previous.get("target"):
+        try:
+            pr = request(f"{API}/repos/{REPO}/pulls/{previous['number']}", token=token)
+            if pr.get("state") == "open":
+                _put_file(token, previous["target"], previous["branch"], previous["path"],
+                          content, f"Update {title[4:] if title.startswith('Add ') else title}")
+                return {**previous, "url": pr["html_url"], "updated": True}
+        except OnlineError:
+            pass
     upstream = request(f"{API}/repos/{REPO}", token=token)
-    can_push = upstream.get("permissions", {}).get("push", False)
-    if can_push:
+    if upstream.get("permissions", {}).get("push", False):
         target = REPO
     else:
         fork = request(f"{API}/repos/{REPO}/forks", {"default_branch_only": True},
@@ -310,19 +350,11 @@ def share_pack(token: str, filename: str, content: str, title: str,
     request(f"{API}/repos/{target}/git/refs",
             {"ref": f"refs/heads/{branch}", "sha": base["object"]["sha"]},
             token=token, method="POST")
-    path = f"{PACKS_DIR}/{filename}"
-    body = {"message": title, "branch": branch,
-            "content": base64.b64encode(content.encode("utf-8")).decode()}
-    try:
-        existing = request(f"{API}/repos/{target}/contents/{urllib.parse.quote(path)}"
-                           f"?ref={urllib.parse.quote(branch)}", token=token)
-        body["sha"] = existing["sha"]
-    except OnlineError:
-        pass
-    request(f"{API}/repos/{target}/contents/{urllib.parse.quote(path)}", body,
-            token=token, method="PUT")
+    path = (previous or {}).get("path") or f"{PACKS_DIR}/{filename}"
+    _put_file(token, target, branch, path, content, title)
     head = branch if target == REPO else f"{target.split('/')[0]}:{branch}"
     pr = request(f"{API}/repos/{REPO}/pulls",
                  {"title": title, "head": head, "base": BRANCH, "body": description},
                  token=token, method="POST")
-    return pr["html_url"]
+    return {"number": pr["number"], "url": pr["html_url"], "target": target,
+            "branch": branch, "path": path, "updated": False}
